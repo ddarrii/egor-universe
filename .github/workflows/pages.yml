@@ -1,0 +1,59 @@
+
+name: Deploy Egor Universe to GitHub Pages
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download latest website release
+        env:
+          REPO: ${{ github.repository }}
+        run: |
+          curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" -o release.json
+          URL=$(jq -r '.assets[] | select(.name == "egor_universe_fixed_navigation.zip") | .browser_download_url' release.json)
+          if [ -z "$URL" ] || [ "$URL" = "null" ]; then
+            echo "Website ZIP was not found in the latest release."
+            exit 1
+          fi
+          curl -fL "$URL" -o site.zip
+
+      - name: Extract website
+        run: |
+          mkdir extracted
+          unzip -q site.zip -d extracted
+          INDEX=$(find extracted -type f -name index.html -print -quit)
+          if [ -z "$INDEX" ]; then
+            echo "index.html was not found."
+            exit 1
+          fi
+          ROOT="${INDEX%/index.html}"
+          mkdir public
+          cp -a "$ROOT"/. public/
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
